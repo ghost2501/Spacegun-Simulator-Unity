@@ -102,46 +102,49 @@ public sealed class DetailedWeaponStatusPage : PageBase
 
 		*/
 
-			_lines.Add("=== CURRENT LIMITS (CANONICAL) ===");
 		var diffCfg = DifficultyConfig.GetConfig(game.SelectedDifficulty);
-		double effectiveGunRange = diffCfg.IsTutorialMode
-			? DifficultyConfig.TutorialPotatoCannon.EffectiveRangeMeters
-			: game.GetCurrentEffectiveGunRangeMeters();
-		_lines.Add(Clamp60($"  Effective Gun Range: {GameConstants.FormatDistance(effectiveGunRange)}"));
-		if (diffCfg.IsTutorialMode)
+		if (ui.DebugEnabled)
 		{
-			_lines.Add(Clamp60("    (Tutorial fixed envelope)"));
-		}
-		else
-		{
-			var tier = GameConstants.GetTierForWave(game.CurrentWaveNumber);
-			double tierEnvelope = tier.MaxEffectiveGunRange;
-			double barrelMult = game.Gun?.RangeMultiplierFromBarrelLength ?? 1.0;
-			double stealthMult = (game.Detection != null && game.CurrentWave != null)
-				? game.Detection.GetStealthRangeMultiplier(game.CurrentWave)
-				: 1.0;
-			double rebuilt = Math.Max(0.0, tierEnvelope * barrelMult * stealthMult);
-			_lines.Add(Clamp60($"    Tier Envelope: {GameConstants.FormatDistance(tierEnvelope)}"));
-			_lines.Add(Clamp60($"    Barrel Mult: {barrelMult:F3}x"));
-			_lines.Add(Clamp60($"    Stealth Mult: {stealthMult:F3}x"));
-			_lines.Add(Clamp60($"    Rebuilt: {GameConstants.FormatDistance(rebuilt)}"));
-		}
+			_lines.Add("=== CURRENT LIMITS (CANONICAL) ===");
+			double effectiveGunRange = diffCfg.IsTutorialMode
+				? DifficultyConfig.TutorialPotatoCannon.EffectiveRangeMeters
+				: game.GetCurrentEffectiveGunRangeMeters();
+			_lines.Add(Clamp60($"  Effective Gun Range: {GameConstants.FormatDistance(effectiveGunRange)}"));
+			if (diffCfg.IsTutorialMode)
+			{
+				_lines.Add(Clamp60("    (Tutorial fixed envelope)"));
+			}
+			else
+			{
+				var tier = GameConstants.GetTierForWave(game.CurrentWaveNumber);
+				double tierEnvelope = tier.MaxEffectiveGunRange;
+				double barrelMult = game.Gun?.RangeMultiplierFromBarrelLength ?? 1.0;
+				double stealthMult = (game.Detection != null && game.CurrentWave != null)
+					? game.Detection.GetStealthRangeMultiplier(game.CurrentWave)
+					: 1.0;
+				double rebuilt = Math.Max(0.0, tierEnvelope * barrelMult * stealthMult);
+				_lines.Add(Clamp60($"    Tier Envelope: {GameConstants.FormatDistance(tierEnvelope)}"));
+				_lines.Add(Clamp60($"    Barrel Mult: {barrelMult:F3}x"));
+				_lines.Add(Clamp60($"    Stealth Mult: {stealthMult:F3}x"));
+				_lines.Add(Clamp60($"    Rebuilt: {GameConstants.FormatDistance(rebuilt)}"));
+			}
 
-		if (game.Gun != null)
-		{
-			var (minKg, maxKg) = game.Gun.GetSupportedProjectileMassRangeKg();
-			double currentMassKg = game.CraftedProjectile?.MassKg
-				?? game.Gun.DefaultProjectile?.Mass
-				?? projectileBaseline.Mass;
-			bool inRange = currentMassKg >= minKg && currentMassKg <= maxKg;
-			_lines.Add(Clamp60($"  Supported Projectile Mass: {minKg:N2} - {maxKg:N0} kg"));
-			_lines.Add(Clamp60($"    Current: {currentMassKg:N0} kg ({(inRange ? "OK" : "OUT OF RANGE")})"));
+			if (game.Gun != null)
+			{
+				var (minKg, maxKg) = game.Gun.GetSupportedProjectileMassRangeKg();
+				double currentMassKg = game.CraftedProjectile?.MassKg
+					?? game.Gun.DefaultProjectile?.Mass
+					?? projectileBaseline.Mass;
+				bool inRange = currentMassKg >= minKg && currentMassKg <= maxKg;
+				_lines.Add(Clamp60($"  Supported Projectile Mass: {minKg:N2} - {maxKg:N0} kg"));
+				_lines.Add(Clamp60($"    Current: {currentMassKg:N0} kg ({(inRange ? "OK" : "OUT OF RANGE")})"));
+			}
+			_lines.Add(Clamp60($"  Max Launch Velocity: {game.GetCurrentMaxLaunchVelocityMs():N0} m/s"));
+			_lines.Add(Clamp60($"  Difficulty: {diffCfg.DisplayName}"));
+			_lines.Add(Clamp60($"    Target RCS Mult: {diffCfg.TargetRcsMultiplier:F3}x"));
+			_lines.Add(Clamp60($"    Hit Tolerance Mult: {diffCfg.HitToleranceMultiplier:F3}x"));
+			_lines.Add("");
 		}
-		_lines.Add(Clamp60($"  Max Launch Velocity: {game.GetCurrentMaxLaunchVelocityMs():N0} m/s"));
-		_lines.Add(Clamp60($"  Difficulty: {diffCfg.DisplayName}"));
-		_lines.Add(Clamp60($"    Target RCS Mult: {diffCfg.TargetRcsMultiplier:F3}x"));
-		_lines.Add(Clamp60($"    Hit Tolerance Mult: {diffCfg.HitToleranceMultiplier:F3}x"));
-		_lines.Add("");
 
 		/*
 		_lines.Add("=== MODE TUNING (CANONICAL) ===");
@@ -318,7 +321,7 @@ public sealed class DetailedWeaponStatusPage : PageBase
 		}
 		*/
 
-		_lines.Add("=== CRAFTED PROJECTILE (RAW COMPONENTS) ===");
+		_lines.Add("=== PROJECTILE COMPONENTS ===");
 		if (game.CraftedProjectile is null)
 		{
 			_lines.Add(Clamp60("  (none configured)"));
@@ -353,6 +356,153 @@ public sealed class DetailedWeaponStatusPage : PageBase
 			_lines.Add(Clamp60($"    Total Cost: {crafted.TotalCost.Budget:F0} Budget, {crafted.TotalCost.Steel:F0} Steel, {crafted.TotalCost.ExoticMaterials:F0} Exotic"));
 			_lines.Add("");
 		}
+
+		// Player-facing summary (detailed but concise).
+		// Uses resolved weapon stats (final/current values). Debug-only blocks below keep the full breakdowns.
+		ResolvedWeaponStats? resolvedForDisplay = null;
+		try
+		{
+			// ResolveWeaponStats requires a target; for display we can use a harmless dummy when no wave target exists.
+			var resolveTarget = statusTarget ?? new EnemyTarget { Name = "(no active target)", Defense = 0.0, FractureEnergy = 0.0, Mass = 0.0 };
+			resolvedForDisplay = game.ResolveWeaponStats(resolveTarget);
+		}
+		catch
+		{
+			resolvedForDisplay = null;
+		}
+
+		_lines.Add("=== Gun ===");
+		{
+			var gun = game.Gun;
+			if (gun is null)
+			{
+				_lines.Add(Clamp60("  [NOT CONFIGURED]"));
+				_lines.Add("");
+			}
+			else
+			{
+				_lines.Add("  -- Barrel --");
+				_lines.Add(Clamp60($"  Barrel length: {(resolvedForDisplay?.Gun.BarrelLengthM ?? gun.BarrelLength):F1} m"));
+				_lines.Add(Clamp60($"  Bore diameter: {(resolvedForDisplay?.Gun.BoreDiameterM ?? gun.BoreDiameter):F3} m"));
+				_lines.Add(Clamp60($"  Barrel material: {resolvedForDisplay?.Gun.BarrelMaterial ?? gun.BarrelMaterial}"));
+				_lines.Add(Clamp60($"  Barrel integrity: {(resolvedForDisplay?.Gun.BarrelIntegrity01 ?? Math.Clamp(gun.BarrelIntegrity, 0.0, 1.0)):P0}"));
+				_lines.Add(Clamp60($"  Base wear/shot: {(resolvedForDisplay?.Gun.BaseWearPerShot01 ?? Math.Max(0.0, gun.BaseWearPerShot)):E2}"));
+				_lines.Add(Clamp60($"  Integrity failure threshold: {(resolvedForDisplay?.Gun.IntegrityFailureThreshold01 ?? Math.Max(0.0, gun.IntegrityFailureThreshold)):P1}"));
+				_lines.Add(Clamp60($"  Shots fired: {(resolvedForDisplay?.Gun.ShotsFired ?? gun.ShotsFired):N0}"));
+				_lines.Add(Clamp60($"  Cumulative wear: {(resolvedForDisplay?.Gun.CumulativeWear01 ?? Math.Max(0.0, gun.CumulativeWear)):P1}"));
+				_lines.Add("");
+
+				_lines.Add("  -- Propulsion --");
+				_lines.Add(Clamp60($"  Propulsion system: {gun.PropulsionSystem}"));
+				if (gun.PropulsionSystem == Spacegun_Simulator.Development.PropulsionType.Chemical)
+				{
+					_lines.Add(Clamp60($"  Propellant mass: {gun.PropellantMass:F0} kg"));
+					_lines.Add(Clamp60($"  Propellant energy density: {gun.GetEffectivePropellantEnergyDensity():F2} GJ/kg"));
+				}
+				else
+				{
+					_lines.Add(Clamp60($"  Power capacity: {gun.PowerCapacity:F0} MW"));
+				}
+				_lines.Add("");
+
+				_lines.Add("  -- Limits --");
+				_lines.Add(Clamp60($"  Fire control quality: {(resolvedForDisplay?.Gun.FireControlQuality ?? Math.Max(0.0, gun.FireControlQuality)):F2}x"));
+				double effectiveGunRange = diffCfg.IsTutorialMode
+					? DifficultyConfig.TutorialPotatoCannon.EffectiveRangeMeters
+					: game.GetCurrentEffectiveGunRangeMeters();
+				_lines.Add(Clamp60($"  Effective gun range: {GameConstants.FormatDistance(effectiveGunRange)}"));
+				var (minKg, maxKg) = gun.GetSupportedProjectileMassRangeKg();
+				double currentMassKg = resolvedForDisplay?.Projectile.MassKg
+					?? game.CraftedProjectile?.MassKg
+					?? gun.DefaultProjectile?.Mass
+					?? projectileBaseline.Mass;
+				bool inRange = currentMassKg >= minKg && currentMassKg <= maxKg;
+				_lines.Add(Clamp60($"  Supported projectile mass: {minKg:N2} - {maxKg:N0} kg"));
+				_lines.Add(Clamp60($"    Current: {currentMassKg:N0} kg ({(inRange ? "OK" : "OUT OF RANGE")})"));
+				_lines.Add(Clamp60($"  Max launch velocity: {(resolvedForDisplay?.Gun.MaxLaunchVelocityMs ?? game.GetCurrentMaxLaunchVelocityMs()):N0} m/s"));
+				_lines.Add("");
+			}
+		}
+
+		_lines.Add("=== Projectile ===");
+		if (game.CraftedProjectile is null)
+		{
+			_lines.Add(Clamp60("  [NOT CONFIGURED]"));
+			_lines.Add("");
+		}
+		else
+		{
+			var proj = game.CraftedProjectile;
+			_lines.Add(Clamp60($"  Configuration: {proj.DisplayName}"));
+
+			double projectileMassKg = resolvedForDisplay?.Projectile.MassKg ?? proj.MassKg;
+			_lines.Add(Clamp60($"  Total mass: {projectileMassKg:N0} kg"));
+
+			double dvCap = resolvedForDisplay?.Projectile.PropulsionDeltaVCapacityMs ?? proj.Propulsion.DeltaVCapacityMs;
+			double burnS = resolvedForDisplay?.Projectile.PropulsionBurnDurationSeconds ?? proj.Propulsion.BurnDurationSeconds;
+			double refMassKg = resolvedForDisplay?.Projectile.PropulsionReferenceMassKg ?? proj.Propulsion.ReferenceMassKg;
+			_lines.Add(Clamp60($"  Propulsion: Δv {dvCap:N0} m/s | Burn {burnS:F1} s | RefMass {refMassKg:N0} kg"));
+
+			double effectiveDeltaV = 0.0;
+			if (proj.Propulsion.Id != "none")
+			{
+				try
+				{
+					effectiveDeltaV = proj.Propulsion.CalculateEffectiveDeltaV(projectileMassKg, burnS);
+				}
+				catch
+				{
+					effectiveDeltaV = 0.0;
+				}
+			}
+			_lines.Add(Clamp60($"  Propulsion Δv (effective): +{effectiveDeltaV:N0} m/s"));
+
+			double maxLaunchVelocity = resolvedForDisplay?.Gun.MaxLaunchVelocityMs ?? game.GetCurrentMaxLaunchVelocityMs();
+			double maxVelocity = Math.Max(0.0, maxLaunchVelocity + effectiveDeltaV);
+			double maxKeMj = 0.5 * projectileMassKg * maxVelocity * maxVelocity / 1_000_000.0;
+			_lines.Add(Clamp60($"  Max kinetic energy: {maxKeMj:N0} MJ"));
+
+			_lines.Add(Clamp60($"  Penetration: {(resolvedForDisplay?.Projectile.PenetrationMult ?? proj.PenetrationMultiplier):F3}x"));
+			_lines.Add(Clamp60($"  Hit tolerance: {(resolvedForDisplay?.Projectile.HitToleranceMult ?? proj.HitToleranceMultiplier):F3}x"));
+
+			_lines.Add(Clamp60($"  Impact coupling: Base {(resolvedForDisplay?.Projectile.BaseImpactCouplingMult ?? projectileBaseline.ImpactCoupling):F4}x | Mods {(resolvedForDisplay?.Projectile.ModuleImpactCouplingMult ?? proj.ImpactCouplingMultiplier):F3}x | Final {(resolvedForDisplay?.Projectile.ImpactCouplingMult ?? (projectileBaseline.ImpactCoupling * proj.ImpactCouplingMultiplier)):F4}x"));
+			_lines.Add(Clamp60($"  Defense rating: {(resolvedForDisplay?.Projectile.DefenseRating01 ?? proj.DefenseRating):P0}"));
+			_lines.Add("");
+		}
+
+		_lines.Add("=== Target ===");
+		{
+			if (statusTarget is null)
+			{
+				_lines.Add(Clamp60("  Current target: (no active wave)"));
+				_lines.Add(Clamp60("  Effective fracture energy: (start a wave)"));
+			}
+			else
+			{
+				_lines.Add(Clamp60($"  Current target: {statusTarget.Name}"));
+				try
+				{
+					var resolvedVsTarget = game.ResolveWeaponStats(statusTarget);
+					_lines.Add(Clamp60($"  Effective fracture energy: {resolvedVsTarget.Shot.EffectiveFractureEnergyMJ:N0} MJ"));
+				}
+				catch
+				{
+					_lines.Add(Clamp60("  Effective fracture energy: (unavailable)"));
+				}
+			}
+
+			var waveArchetype = game.CurrentWave?.Archetype;
+			if (waveArchetype is null)
+			{
+				_lines.Add(Clamp60("  Difficulty rating: (unknown)"));
+			}
+			else
+			{
+				string desc = BallisticsCalculator.GetDifficultyDescription(waveArchetype.BaseDifficultyRating);
+				_lines.Add(Clamp60($"  Difficulty rating: {desc} ({waveArchetype.BaseDifficultyRating:F2})"));
+			}
+		}
+		_lines.Add("");
 
 		/*
 		_lines.Add("=== STAT BREAKDOWN (BY KEY) ===");
@@ -659,68 +809,71 @@ public sealed class DetailedWeaponStatusPage : PageBase
 		}
 		*/
 
-		_lines.Add("=== RESOLVED (CANONICAL) ===");
-		if (statusTarget is null)
+		if (ui.DebugEnabled)
 		{
-			_lines.Add(Clamp60("  Shot-derived values: (no active wave target)"));
-			_lines.Add(Clamp60("  Start a wave to see Effective Fracture Energy, etc."));
-			_lines.Add("");
-		}
-		else
-		{
-			try
+			_lines.Add("=== RESOLVED (CANONICAL) ===");
+			if (statusTarget is null)
 			{
-				var resolved = game.ResolveWeaponStats(statusTarget);
-
-				_lines.Add("  -- Gun --");
-				_lines.Add(Clamp60($"  Weapons Tech Level: {resolved.Gun.WeaponsTechLevel}"));
-				_lines.Add(Clamp60($"  Barrel Length: {resolved.Gun.BarrelLengthM:F1} m"));
-				_lines.Add(Clamp60($"  Bore Diameter: {resolved.Gun.BoreDiameterM:F3} m"));
-				_lines.Add(Clamp60($"  Barrel Material: {resolved.Gun.BarrelMaterial}"));
-				_lines.Add(Clamp60($"  Barrel Integrity: {resolved.Gun.BarrelIntegrity01:P0}"));
-				_lines.Add(Clamp60($"  Fire Control Quality: {resolved.Gun.FireControlQuality:F2}x"));
-				_lines.Add(Clamp60($"  Base Muzzle Velocity: {resolved.Gun.BaseMuzzleVelocityMs:N0} m/s"));
-				_lines.Add(Clamp60($"  Range Mult (Barrel): {resolved.Gun.RangeMultiplierFromBarrelLength:F2}x"));
-				_lines.Add(Clamp60($"  Max Launch Velocity (Energy): {resolved.Gun.EnergyBasedMaxLaunchVelocityMs:N0} m/s"));
-				_lines.Add(Clamp60($"  Max Launch Velocity (Tech): {resolved.Gun.TechBasedMaxLaunchVelocityMs:N0} m/s"));
-				_lines.Add(Clamp60($"  Max Launch Velocity (Final): {resolved.Gun.MaxLaunchVelocityMs:N0} m/s"));
-				_lines.Add(Clamp60($"  Base Wear/Shot: {resolved.Gun.BaseWearPerShot01:E2}"));
-				_lines.Add(Clamp60($"  Failure Threshold: {resolved.Gun.IntegrityFailureThreshold01:P1}"));
-				_lines.Add(Clamp60($"  Shots Fired: {resolved.Gun.ShotsFired:N0} | Cumulative Wear: {resolved.Gun.CumulativeWear01:P1}"));
-				_lines.Add("");
-
-				_lines.Add("  -- Projectile --");
-				_lines.Add(Clamp60($"  Core: {resolved.Projectile.CoreId ?? "(none)"}"));
-				_lines.Add(Clamp60($"  Propulsion: {resolved.Projectile.PropulsionId ?? "(none)"}"));
-				_lines.Add(Clamp60($"  Guidance: {resolved.Projectile.GuidanceModuleId ?? "(none)"}"));
-				_lines.Add(Clamp60($"  Payload: {resolved.Projectile.PayloadModuleId ?? "(none)"}"));
-				_lines.Add(Clamp60($"  Armor: {resolved.Projectile.ArmorModuleId ?? "(none)"}"));
-				_lines.Add(Clamp60($"  Mass: {resolved.Projectile.MassKg:N0} kg"));
-				_lines.Add(Clamp60($"  Penetration: {resolved.Projectile.PenetrationMult:F3}x"));
-				_lines.Add(Clamp60($"  Impact Coupling (Base): {resolved.Projectile.BaseImpactCouplingMult:F4}x"));
-				_lines.Add(Clamp60($"  Impact Coupling (Mods): {resolved.Projectile.ModuleImpactCouplingMult:F3}x"));
-				_lines.Add(Clamp60($"  Impact Coupling (Final): {resolved.Projectile.ImpactCouplingMult:F4}x"));
-				_lines.Add(Clamp60($"  Hit Tolerance Mult: {resolved.Projectile.HitToleranceMult:F3}x"));
-				_lines.Add(Clamp60($"  Projectile Defense: {resolved.Projectile.DefenseRating01:P0}"));
-				_lines.Add(Clamp60($"  Prop Δv Capacity: {resolved.Projectile.PropulsionDeltaVCapacityMs:N0} m/s"));
-				_lines.Add(Clamp60($"  Prop Burn: {resolved.Projectile.PropulsionBurnDurationSeconds:F1} s"));
-				_lines.Add(Clamp60($"  Prop Ref Mass: {resolved.Projectile.PropulsionReferenceMassKg:N0} kg"));
-				_lines.Add("");
-
-				_lines.Add("  -- Shot/Solver Inputs --");
-				_lines.Add(Clamp60($"  Target: {statusTarget.Name}"));
-				_lines.Add(Clamp60($"  Effective Fracture Energy: {resolved.Shot.EffectiveFractureEnergyMJ:N0} MJ"));
-				_lines.Add(Clamp60($"  Projectile Mass (Used): {resolved.Shot.ProjectileMassKg:N0} kg"));
-				_lines.Add(Clamp60($"  Max Launch Velocity (Used): {resolved.Shot.MaxLaunchVelocityMs:N0} m/s"));
-				_lines.Add(Clamp60($"  Additional Hit Tol Mult (Enh): {resolved.Shot.AdditionalHitToleranceMultiplier:F3}x"));
-				_lines.Add(Clamp60($"  Additional Hit Tol Mult (Enh×Mode): {(resolved.Shot.AdditionalHitToleranceMultiplier * modeHitTolMult):F3}x"));
+				_lines.Add(Clamp60("  Shot-derived values: (no active wave target)"));
+				_lines.Add(Clamp60("  Start a wave to see Effective Fracture Energy, etc."));
 				_lines.Add("");
 			}
-			catch (Exception ex)
+			else
 			{
-				_lines.Add(Clamp60("  [ResolveWeaponStats failed]"));
-				_lines.Add(Clamp60($"  {ex.GetType().Name}: {ex.Message}"));
-				_lines.Add("");
+				try
+				{
+					var resolved = game.ResolveWeaponStats(statusTarget);
+
+					_lines.Add("  -- Gun --");
+					_lines.Add(Clamp60($"  Weapons Tech Level: {resolved.Gun.WeaponsTechLevel}"));
+					_lines.Add(Clamp60($"  Barrel Length: {resolved.Gun.BarrelLengthM:F1} m"));
+					_lines.Add(Clamp60($"  Bore Diameter: {resolved.Gun.BoreDiameterM:F3} m"));
+					_lines.Add(Clamp60($"  Barrel Material: {resolved.Gun.BarrelMaterial}"));
+					_lines.Add(Clamp60($"  Barrel Integrity: {resolved.Gun.BarrelIntegrity01:P0}"));
+					_lines.Add(Clamp60($"  Fire Control Quality: {resolved.Gun.FireControlQuality:F2}x"));
+					_lines.Add(Clamp60($"  Base Muzzle Velocity: {resolved.Gun.BaseMuzzleVelocityMs:N0} m/s"));
+					_lines.Add(Clamp60($"  Range Mult (Barrel): {resolved.Gun.RangeMultiplierFromBarrelLength:F2}x"));
+					_lines.Add(Clamp60($"  Max Launch Velocity (Energy): {resolved.Gun.EnergyBasedMaxLaunchVelocityMs:N0} m/s"));
+					_lines.Add(Clamp60($"  Max Launch Velocity (Tech): {resolved.Gun.TechBasedMaxLaunchVelocityMs:N0} m/s"));
+					_lines.Add(Clamp60($"  Max Launch Velocity (Final): {resolved.Gun.MaxLaunchVelocityMs:N0} m/s"));
+					_lines.Add(Clamp60($"  Base Wear/Shot: {resolved.Gun.BaseWearPerShot01:E2}"));
+					_lines.Add(Clamp60($"  Failure Threshold: {resolved.Gun.IntegrityFailureThreshold01:P1}"));
+					_lines.Add(Clamp60($"  Shots Fired: {resolved.Gun.ShotsFired:N0} | Cumulative Wear: {resolved.Gun.CumulativeWear01:P1}"));
+					_lines.Add("");
+
+					_lines.Add("  -- Projectile --");
+					_lines.Add(Clamp60($"  Core: {resolved.Projectile.CoreId ?? "(none)"}"));
+					_lines.Add(Clamp60($"  Propulsion: {resolved.Projectile.PropulsionId ?? "(none)"}"));
+					_lines.Add(Clamp60($"  Guidance: {resolved.Projectile.GuidanceModuleId ?? "(none)"}"));
+					_lines.Add(Clamp60($"  Payload: {resolved.Projectile.PayloadModuleId ?? "(none)"}"));
+					_lines.Add(Clamp60($"  Armor: {resolved.Projectile.ArmorModuleId ?? "(none)"}"));
+					_lines.Add(Clamp60($"  Mass: {resolved.Projectile.MassKg:N0} kg"));
+					_lines.Add(Clamp60($"  Penetration: {resolved.Projectile.PenetrationMult:F3}x"));
+					_lines.Add(Clamp60($"  Impact Coupling (Base): {resolved.Projectile.BaseImpactCouplingMult:F4}x"));
+					_lines.Add(Clamp60($"  Impact Coupling (Mods): {resolved.Projectile.ModuleImpactCouplingMult:F3}x"));
+					_lines.Add(Clamp60($"  Impact Coupling (Final): {resolved.Projectile.ImpactCouplingMult:F4}x"));
+					_lines.Add(Clamp60($"  Hit Tolerance Mult: {resolved.Projectile.HitToleranceMult:F3}x"));
+					_lines.Add(Clamp60($"  Projectile Defense: {resolved.Projectile.DefenseRating01:P0}"));
+					_lines.Add(Clamp60($"  Prop Δv Capacity: {resolved.Projectile.PropulsionDeltaVCapacityMs:N0} m/s"));
+					_lines.Add(Clamp60($"  Prop Burn: {resolved.Projectile.PropulsionBurnDurationSeconds:F1} s"));
+					_lines.Add(Clamp60($"  Prop Ref Mass: {resolved.Projectile.PropulsionReferenceMassKg:N0} kg"));
+					_lines.Add("");
+
+					_lines.Add("  -- Shot/Solver Inputs --");
+					_lines.Add(Clamp60($"  Target: {statusTarget.Name}"));
+					_lines.Add(Clamp60($"  Effective Fracture Energy: {resolved.Shot.EffectiveFractureEnergyMJ:N0} MJ"));
+					_lines.Add(Clamp60($"  Projectile Mass (Used): {resolved.Shot.ProjectileMassKg:N0} kg"));
+					_lines.Add(Clamp60($"  Max Launch Velocity (Used): {resolved.Shot.MaxLaunchVelocityMs:N0} m/s"));
+					_lines.Add(Clamp60($"  Additional Hit Tol Mult (Enh): {resolved.Shot.AdditionalHitToleranceMultiplier:F3}x"));
+					_lines.Add(Clamp60($"  Additional Hit Tol Mult (Enh×Mode): {(resolved.Shot.AdditionalHitToleranceMultiplier * modeHitTolMult):F3}x"));
+					_lines.Add("");
+				}
+				catch (Exception ex)
+				{
+					_lines.Add(Clamp60("  [ResolveWeaponStats failed]"));
+					_lines.Add(Clamp60($"  {ex.GetType().Name}: {ex.Message}"));
+					_lines.Add("");
+				}
 			}
 		}
 
@@ -773,58 +926,61 @@ public sealed class DetailedWeaponStatusPage : PageBase
 		_lines.Add("");
 		*/
 
-		// Gun Status
-		int weaponsTechLevelForBaseVelocity = 1;
-		if (game.TechTree?.CurrentLevel != null && game.TechTree.CurrentLevel.TryGetValue(TechTree.TechType.Weapons, out int wt2))
-			weaponsTechLevelForBaseVelocity = Math.Max(1, wt2);
-
-		_lines.Add("=== GUN CONFIGURATION ===");
-		var gun = game.Gun ?? throw new InvalidOperationException("GameState.Gun is null.");
-		_lines.Add(Clamp60($"  Barrel Integrity: {gun.BarrelIntegrity:P0}"));
-		gun.UpdateBaseMuzzleVelocity(weaponsTechLevelForBaseVelocity);
-		_lines.Add(Clamp60($"  Propulsion: {gun.PropulsionSystem}"));
-		if (gun.PropulsionSystem == Spacegun_Simulator.Development.PropulsionType.Chemical)
+		if (ui.DebugEnabled)
 		{
-			_lines.Add(Clamp60($"  Propellant Mass: {gun.PropellantMass:F0} kg"));
-			_lines.Add(Clamp60($"  Propellant Energy Density: {gun.GetEffectivePropellantEnergyDensity():F2} GJ/kg"));
-		}
-		else
-		{
-			_lines.Add(Clamp60($"  Power Capacity: {gun.PowerCapacity:F0} MW"));
-		}
-		_lines.Add(Clamp60($"  Weapons Tech Level: {weaponsTechLevelForBaseVelocity}"));
-		_lines.Add("");
+			// Gun Status
+			int weaponsTechLevelForBaseVelocity = 1;
+			if (game.TechTree?.CurrentLevel != null && game.TechTree.CurrentLevel.TryGetValue(TechTree.TechType.Weapons, out int wt2))
+				weaponsTechLevelForBaseVelocity = Math.Max(1, wt2);
 
-		// Current Projectile
-		_lines.Add("=== CURRENT PROJECTILE ===");
-		if (game.CraftedProjectile != null)
-		{
-			var proj = game.CraftedProjectile;
-			_lines.Add(Clamp60($"  Configuration: {proj.DisplayName}"));
-			_lines.Add(Clamp60($"  Mass: {proj.MassKg} kg"));
-			_lines.Add(Clamp60($"  Gun Base Velocity: {proj.GunBaseMuzzleVelocityMs:N0} m/s"));
-
-			if (proj.Propulsion.Id != "none")
+			_lines.Add("=== GUN CONFIGURATION ===");
+			var gun = game.Gun ?? throw new InvalidOperationException("GameState.Gun is null.");
+			_lines.Add(Clamp60($"  Barrel Integrity: {gun.BarrelIntegrity:P0}"));
+			gun.UpdateBaseMuzzleVelocity(weaponsTechLevelForBaseVelocity);
+			_lines.Add(Clamp60($"  Propulsion: {gun.PropulsionSystem}"));
+			if (gun.PropulsionSystem == Spacegun_Simulator.Development.PropulsionType.Chemical)
 			{
-				double maxDeltaV = proj.Propulsion.CalculateEffectiveDeltaV(proj.MassKg, proj.Propulsion.BurnDurationSeconds);
-				_lines.Add(Clamp60($"  Propulsion Δv: +{maxDeltaV:N0} m/s"));
-				_lines.Add(Clamp60($"  Max Velocity: {proj.MaxVelocityMs:N0} m/s"));
+				_lines.Add(Clamp60($"  Propellant Mass: {gun.PropellantMass:F0} kg"));
+				_lines.Add(Clamp60($"  Propellant Energy Density: {gun.GetEffectivePropellantEnergyDensity():F2} GJ/kg"));
 			}
+			else
+			{
+				_lines.Add(Clamp60($"  Power Capacity: {gun.PowerCapacity:F0} MW"));
+			}
+			_lines.Add(Clamp60($"  Weapons Tech Level: {weaponsTechLevelForBaseVelocity}"));
+			_lines.Add("");
 
-			_lines.Add(Clamp60($"  Max KE: {proj.RawKineticEnergyMJ:N0} MJ"));
-			double p = proj.PenetrationMultiplier;
-			if (p != 1.0)
-				_lines.Add(Clamp60($"  Penetration: {(p - 1) * 100:+0}%"));
-			if (proj.HitToleranceMultiplier != 1.0)
-				_lines.Add(Clamp60($"  Hit Tolerance: {(proj.HitToleranceMultiplier - 1) * 100:+0}%"));
-			if (proj.ImpactCouplingMultiplier != 1.0)
-				_lines.Add(Clamp60($"  Impact Coupling: {(proj.ImpactCouplingMultiplier - 1) * 100:+0}%"));
-			if (proj.DefenseRating > 0.0)
-				_lines.Add(Clamp60($"  Defense: {proj.DefenseRating:P0}"));
-		}
-		else
-		{
-			_lines.Add("  [NOT CONFIGURED]");
+			// Current Projectile
+			_lines.Add("=== CURRENT PROJECTILE ===");
+			if (game.CraftedProjectile != null)
+			{
+				var proj = game.CraftedProjectile;
+				_lines.Add(Clamp60($"  Configuration: {proj.DisplayName}"));
+				_lines.Add(Clamp60($"  Mass: {proj.MassKg} kg"));
+				_lines.Add(Clamp60($"  Gun Base Velocity: {proj.GunBaseMuzzleVelocityMs:N0} m/s"));
+
+				if (proj.Propulsion.Id != "none")
+				{
+					double maxDeltaV = proj.Propulsion.CalculateEffectiveDeltaV(proj.MassKg, proj.Propulsion.BurnDurationSeconds);
+					_lines.Add(Clamp60($"  Propulsion Δv: +{maxDeltaV:N0} m/s"));
+					_lines.Add(Clamp60($"  Max Velocity: {proj.MaxVelocityMs:N0} m/s"));
+				}
+
+				_lines.Add(Clamp60($"  Max KE: {proj.RawKineticEnergyMJ:N0} MJ"));
+				double p = proj.PenetrationMultiplier;
+				if (p != 1.0)
+					_lines.Add(Clamp60($"  Penetration: {(p - 1) * 100:+0}%"));
+				if (proj.HitToleranceMultiplier != 1.0)
+					_lines.Add(Clamp60($"  Hit Tolerance: {(proj.HitToleranceMultiplier - 1) * 100:+0}%"));
+				if (proj.ImpactCouplingMultiplier != 1.0)
+					_lines.Add(Clamp60($"  Impact Coupling: {(proj.ImpactCouplingMultiplier - 1) * 100:+0}%"));
+				if (proj.DefenseRating > 0.0)
+					_lines.Add(Clamp60($"  Defense: {proj.DefenseRating:P0}"));
+			}
+			else
+			{
+				_lines.Add("  [NOT CONFIGURED]");
+			}
 		}
 		}
 		catch (Exception ex)
